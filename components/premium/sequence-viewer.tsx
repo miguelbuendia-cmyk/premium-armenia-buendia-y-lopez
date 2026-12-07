@@ -45,6 +45,20 @@ function resolveFramesDir(
     return fallback
   }
 
+  // Con "ahorro de datos" o red 2G/3G se usa el tier menor: el giro completo
+  // en el mayor serían ~70 MB, minutos de espera en esas redes.
+  const connection = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string }
+    }
+  ).connection
+  if (
+    connection?.saveData ||
+    ["slow-2g", "2g", "3g"].includes(connection?.effectiveType ?? "")
+  ) {
+    return sorted[0]?.dir ?? fallback
+  }
+
   const dpr = window.devicePixelRatio || 1
   const neededWidth = window.innerWidth * dpr
   const neededHeight = window.innerHeight * dpr
@@ -89,6 +103,9 @@ export function SequenceViewer({
   const hasPlayedIntroRef = useRef(false)
   const introReadyCountRef = useRef(0)
   const loadFrameRef = useRef<(index: number) => Promise<boolean>>(async () => false)
+  // Los cuadros impares se piden solo cuando la persona interactúa con el visor.
+  const hasInteractedRef = useRef(false)
+  const startDeferredFramesRef = useRef<() => void>(() => {})
   const geometrySignatureRef = useRef<string | null>(null)
 
   const [completedCount, setCompletedCount] = useState(0)
@@ -360,6 +377,11 @@ export function SequenceViewer({
     commitFramePosition(pendingFrame)
   }, [commitFramePosition, stopScheduledFrameCommit])
 
+  const noteInteraction = useCallback(() => {
+    hasInteractedRef.current = true
+    startDeferredFramesRef.current()
+  }, [])
+
   const prioritizeFramesAround = useCallback(
     (centerFrame: number) => {
       const loadFrame = loadFrameRef.current
@@ -402,6 +424,7 @@ export function SequenceViewer({
         return
       }
 
+      noteInteraction()
       prioritizeFramesAround(normalizedTarget)
 
       let startTs = 0
@@ -431,6 +454,7 @@ export function SequenceViewer({
       clampFrame,
       commitFramePosition,
       config.totalFrames,
+      noteInteraction,
       prioritizeFramesAround,
       stopFrameAnimation,
       stopScheduledFrameCommit,
@@ -607,23 +631,28 @@ export function SequenceViewer({
     loadFrameRef.current = loadFrame
     prioritizeFramesAround(config.defaultFrame)
 
-    const remainingFrames = Array.from(
-      new Set(
-        Array.from({ length: config.totalFrames }, (_, offset) => {
-          if (offset === 0) {
-            return config.defaultFrame
-          }
-
-          const direction = offset % 2 === 1 ? 1 : -1
-          const distance = Math.ceil(offset / 2)
-          return clampFrame(config.defaultFrame + direction * distance)
-        })
+    // De grueso a fino: con 1 de cada 8 cuadros ya se puede girar la vista
+    // completa (drawNearestLoadedFrame cubre los huecos) y luego se densifica
+    // a 1 de cada 4 y 1 de cada 2. Los cuadros impares esperan a que la
+    // persona interactúe: quien no gira la vista baja la mitad.
+    const framesAtStride = (stride: number) =>
+      Array.from({ length: Math.ceil(config.totalFrames / stride) }, (_, step) =>
+        clampFrame(config.defaultFrame + step * stride)
       )
-    ).filter((frameIndex) => !introFrameSet.has(frameIndex))
+    const eagerFrames = Array.from(
+      new Set([
+        ...(config.autoplayTurns > 0 ? introFrames : []),
+        ...framesAtStride(8),
+        ...framesAtStride(4),
+        ...framesAtStride(2),
+      ])
+    )
+    const eagerFrameSet = new Set(eagerFrames)
+    const deferredFrames = framesAtStride(1).filter(
+      (frameIndex) => !eagerFrameSet.has(frameIndex)
+    )
 
-    const preloadOrder = [...introFrames, ...remainingFrames]
-
-    const preloadInBatches = async () => {
+    const preloadInBatches = async (preloadOrder: number[]) => {
       for (
         let start = 0;
         start < preloadOrder.length;
@@ -651,15 +680,31 @@ export function SequenceViewer({
       }
     }
 
-    void preloadInBatches()
+    let eagerDone = false
+    let deferredStarted = false
+    const startDeferredFrames = () => {
+      if (isCancelled || !eagerDone || deferredStarted || !hasInteractedRef.current) {
+        return
+      }
+      deferredStarted = true
+      void preloadInBatches(deferredFrames)
+    }
+    startDeferredFramesRef.current = startDeferredFrames
+
+    void preloadInBatches(eagerFrames).then(() => {
+      eagerDone = true
+      startDeferredFrames()
+    })
 
     return () => {
       isCancelled = true
       loadFrameRef.current = async () => false
+      startDeferredFramesRef.current = () => {}
     }
   }, [
     clampFrame,
     commitFramePosition,
+    config.autoplayTurns,
     config.defaultFrame,
     config.preloadBatchSize,
     config.preloadTickMs,
@@ -827,6 +872,10 @@ export function SequenceViewer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        noteInteraction()
+      }
+
       if (event.key === "ArrowRight") {
         stopFrameAnimation()
         flushPendingFramePosition()
@@ -850,6 +899,7 @@ export function SequenceViewer({
   }, [
     commitFramePosition,
     flushPendingFramePosition,
+    noteInteraction,
     prioritizeFramesAround,
     stopFrameAnimation,
   ])
@@ -869,6 +919,7 @@ export function SequenceViewer({
     dragStartXRef.current = clientX
     dragStartVirtualFrameRef.current = virtualFrameRef.current
     setShowHint(false)
+    noteInteraction()
     prioritizeFramesAround(virtualFrameRef.current)
   }
 
