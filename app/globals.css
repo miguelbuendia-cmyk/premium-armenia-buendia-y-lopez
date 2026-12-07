@@ -2409,7 +2409,8 @@
   flex-direction: column;
   gap: 0.85rem;
   align-self: center;
-  justify-content: center;
+  /* safe: si el contenido no cabe, arranca arriba y se puede desplazar. */
+  justify-content: safe center;
   overflow: auto;
 }
 
@@ -2622,6 +2623,216 @@
 .tower-a-floor-button-missing:not(.tower-a-floor-button-active) {
   opacity: 0.48;
 }
+
+/* Unidades que se venden con varias distribuciones (Tipo 4 de la planta tipo):
+   etiqueta dentro del marcador de la planta. */
+.tower-a-pin-options {
+  margin-left: 0.1rem;
+  padding: 0.2rem 0.42rem;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* La celda de la imagen es un contenedor: el marco toma exactamente la
+   proporcion del render (ajuste tipo contain) y no deja franjas a los lados. */
+.tower-a-layout-stage {
+  display: grid;
+  min-height: 0;
+  place-items: center;
+  container-type: size;
+}
+
+.tower-a-unit-modal-card .tower-a-unit-render-frame-layout {
+  width: min(100cqw, 100cqh * var(--layout-ratio));
+  height: auto;
+  min-height: 0;
+  aspect-ratio: var(--layout-ratio);
+  background: linear-gradient(135deg, #d1ccd3, #ebeaef);
+}
+
+.tower-a-layout-render {
+  opacity: 0;
+  transition: opacity 0s linear 340ms;
+}
+
+.tower-a-layout-render-visible {
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 340ms ease;
+}
+
+.tower-a-unit-render-frame-layout .tower-a-unit-render-label {
+  z-index: 2;
+}
+
+/* Con selector la columna es mas alta: ocupa toda la celda y se desplaza por
+   dentro (safe center la sigue centrando cuando cabe). */
+.tower-a-unit-modal-body-layouts .tower-a-unit-modal-info {
+  max-height: none;
+  align-self: stretch;
+}
+
+.tower-a-layout-picker {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.tower-a-layout-picker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: #fffdf7;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.tower-a-layout-picker-head span:last-child {
+  color: rgba(255, 246, 226, 0.6);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tower-a-layout-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.tower-a-layout-option {
+  display: grid;
+  align-content: start;
+  gap: 0.38rem;
+  padding: 0.3rem 0.3rem 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 246, 226, 0.78);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.tower-a-layout-option:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fffdf7;
+}
+
+.tower-a-layout-option:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.tower-a-layout-option-active,
+.tower-a-layout-option-active:hover {
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  color: #fffdf7;
+}
+
+.tower-a-layout-option-thumb {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1.42;
+  border-radius: 0.5rem;
+  background: linear-gradient(135deg, #d1ccd3, #ebeaef);
+}
+
+.tower-a-layout-option-image {
+  object-fit: cover;
+}
+
+.tower-a-layout-option-number {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.25rem;
+  display: grid;
+  width: 1.1rem;
+  height: 1.1rem;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(9, 12, 10, 0.72);
+  color: #fffdf7;
+  font-size: 0.62rem;
+  font-weight: 900;
+}
+
+.tower-a-layout-option-active .tower-a-layout-option-number {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.tower-a-layout-option-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.tower-a-layout-picker-description {
+  margin: 0;
+  color: rgba(255, 246, 226, 0.72);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tower-a-layout-render,
+  .tower-a-layout-render-visible {
+    transition: none;
+  }
+}
+
+/* Celular vertical: la imagen ocupa solo su alto y el selector + datos usan el
+   resto, en vez de dejar aire vacio alrededor del render. */
+@media (max-width: 920px) and (orientation: portrait) {
+  .tower-a-unit-modal-body.tower-a-unit-modal-body-layouts {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .tower-a-unit-modal-body-layouts .tower-a-layout-stage {
+    container-type: inline-size;
+  }
+
+  .tower-a-unit-modal-body-layouts .tower-a-unit-modal-info {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .tower-a-pin-options {
+    padding: 0.14rem 0.3rem;
+    font-size: 0.5rem;
+  }
+
+  .tower-a-layout-picker {
+    gap: 0.4rem;
+  }
+
+  .tower-a-layout-option {
+    padding: 0.4rem 0.3rem;
+  }
+
+  .tower-a-layout-option-thumb {
+    display: none;
+  }
+
+  .tower-a-layout-picker-description {
+    display: none;
+  }
+}
+
 
 @keyframes property-sidebar-in {
   from {

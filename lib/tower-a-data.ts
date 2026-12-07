@@ -6,9 +6,11 @@ import type {
   TowerAFloorPlan,
   TowerAImage,
   TowerAInventoryUnit,
+  TowerAUnitLayoutOption,
   TowerAUnitStatus,
 } from "@/lib/tower-a-types"
 import { TOWER_A_FLOORS } from "@/lib/tower-a-types"
+import { TOWER_A_LAYOUT_OPTIONS } from "@/lib/tower-a-layouts"
 import { towerAFloorMarkers } from "@/lib/tower-a-markers"
 
 const GOOGLE_SHEET_ID = "1J5aVZVlxbjL4cGoZ88a-abpwtiOOdh3nr3RB_9-RPbY"
@@ -27,16 +29,22 @@ type CsvRecord = Record<string, string>
 type FloorPlanImage = NonNullable<TowerAFloorPlan["image"]>
 
 export async function getTowerAExplorerData(): Promise<TowerAExplorerData> {
-  const [units, floorPlanImages, typicalUnitRenderImages, firstFloorUnitRenderImages] =
-    await Promise.all([
-      readTowerAInventoryUnits(),
-      readTowerAFloorPlanImages(),
-      readTowerAUnitRenderImages(UNIT_RENDER_FOLDER_SEGMENTS, "Render apartamento tipo"),
-      readTowerAUnitRenderImages(
-        FIRST_FLOOR_UNIT_RENDER_FOLDER_SEGMENTS,
-        "Render apartamento piso 1 tipo"
-      ),
-    ])
+  const [
+    units,
+    floorPlanImages,
+    typicalUnitRenderImages,
+    firstFloorUnitRenderImages,
+    typicalLayoutOptions,
+  ] = await Promise.all([
+    readTowerAInventoryUnits(),
+    readTowerAFloorPlanImages(),
+    readTowerAUnitRenderImages(UNIT_RENDER_FOLDER_SEGMENTS, "Render apartamento tipo"),
+    readTowerAUnitRenderImages(
+      FIRST_FLOOR_UNIT_RENDER_FOLDER_SEGMENTS,
+      "Render apartamento piso 1 tipo"
+    ),
+    readTowerALayoutOptions(),
+  ])
   const unitsWithRenderImages = units.map((unit) => ({
     ...unit,
     renderImage:
@@ -45,6 +53,9 @@ export async function getTowerAExplorerData(): Promise<TowerAExplorerData> {
           typicalUnitRenderImages.get(unit.unitNumber) ??
           null
         : typicalUnitRenderImages.get(unit.unitNumber) ?? null,
+    // Las distribuciones alternativas aplican a la planta tipo, no al piso 1.
+    layoutOptions:
+      unit.floor > 1 ? typicalLayoutOptions.get(unit.unitNumber) ?? [] : [],
   }))
 
   return {
@@ -111,6 +122,7 @@ function normalizeInventoryRecord(record: CsvRecord): TowerAInventoryUnit | null
     bedrooms: parseNumericValue(record.Bedrooms),
     floor,
     furnishedStatus: cleanOptionalValue(record["Furnished Status"]),
+    layoutOptions: [],
     listingId: record["Listing ID"]?.trim() || record["Row Name"]?.trim() || "",
     marketValue: parseNumericValue(record["Market Value"]),
     orientation: cleanOptionalValue(record.Orientation),
@@ -319,6 +331,52 @@ async function readTowerAUnitRenderImages(folderSegments: string[], altPrefix: s
   }
 
   return imagesByUnitNumber
+}
+
+async function readTowerALayoutOptions() {
+  const optionsByUnitNumber = new Map<number, TowerAUnitLayoutOption[]>()
+
+  await Promise.all(
+    Object.entries(TOWER_A_LAYOUT_OPTIONS).map(async ([unitType, config]) => {
+      const options = await Promise.all(
+        config.options.map(async ({ file, ...option }) => {
+          const segments = [...UNIT_RENDER_FOLDER_SEGMENTS, config.folder, file]
+          const imagePath = path.join(process.cwd(), "public", ...segments)
+
+          try {
+            const [dimensions, imageStats] = await Promise.all([
+              readImageDimensions(imagePath),
+              stat(imagePath),
+            ])
+
+            return {
+              ...option,
+              image: {
+                alt: `Apartamento tipo ${unitType} Torre A, distribución ${option.label}`,
+                height: dimensions.height,
+                src: withFileVersion(toPublicPath(...segments), imageStats.mtimeMs),
+                width: dimensions.width,
+              },
+            }
+          } catch (error) {
+            if (isMissingDirectoryError(error)) {
+              return null
+            }
+            throw error
+          }
+        })
+      )
+      const availableOptions = options.filter(
+        (option): option is TowerAUnitLayoutOption => option !== null
+      )
+
+      if (availableOptions.length > 0) {
+        optionsByUnitNumber.set(Number(unitType), availableOptions)
+      }
+    })
+  )
+
+  return optionsByUnitNumber
 }
 
 function parseFloorFromFileName(fileName: string) {

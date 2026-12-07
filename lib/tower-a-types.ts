@@ -9,11 +9,22 @@ export type TowerAImage = {
   width: number
 }
 
+export type TowerAUnitLayoutOption = {
+  id: string
+  label: string
+  bedrooms: number
+  bedroomsLabel: string
+  description: string
+  image: TowerAImage
+}
+
 export type TowerAInventoryUnit = {
   bathrooms: number | null
   bedrooms: number | null
   floor: number
   furnishedStatus: string | null
+  /** Renders 3D de la ficha; con mas de uno, el cliente elige la distribucion. */
+  layoutOptions: TowerAUnitLayoutOption[]
   listingId: string
   marketValue: number | null
   orientation: string | null

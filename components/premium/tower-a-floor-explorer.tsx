@@ -2,7 +2,7 @@
 
 import Image from "next/image"
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type CSSProperties } from "react"
 import {
   Bath,
   BedDouble,
@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils"
 import type {
   TowerAExplorerData,
   TowerAInventoryUnit,
+  TowerAUnitLayoutOption,
   TowerAUnitStatus,
 } from "@/lib/tower-a-types"
 
@@ -125,7 +126,7 @@ export function TowerAFloorExplorer({
                 src={activeFloor.image.src}
                 alt={activeFloor.image.alt}
                 fill
-                priority
+                preload
                 sizes="(max-width: 900px) 100vw, 82vw"
                 className="tower-a-plan-image"
               />
@@ -154,6 +155,11 @@ export function TowerAFloorExplorer({
                   >
                     <span className="tower-a-unit-status-dot" />
                     <span>{unit.unitCode}</span>
+                    {unit.layoutOptions.length > 1 ? (
+                      <span className="tower-a-pin-options">
+                        {unit.layoutOptions.length} opciones
+                      </span>
+                    ) : null}
                   </button>
                 )
               })}
@@ -215,6 +221,7 @@ export function TowerAFloorExplorer({
 
       {selectedUnit ? (
         <UnitDetailOverlay
+          key={selectedUnit.unitCode}
           unit={selectedUnit}
           onClose={() => setSelectedUnitCode(null)}
         />
@@ -256,6 +263,14 @@ function UnitDetailOverlay({
 }) {
   // Los tours virtuales aplican a la planta tipo (pisos 2 en adelante), no al piso 1.
   const tour = unit.floor > 1 ? getTourByUnitNumber(unit.unitNumber) : null
+  const layoutOptions = unit.layoutOptions
+  const [activeLayoutId, setActiveLayoutId] = useState(layoutOptions[0]?.id ?? null)
+  const activeLayoutIndex = Math.max(
+    0,
+    layoutOptions.findIndex((option) => option.id === activeLayoutId)
+  )
+  const activeLayout = layoutOptions[activeLayoutIndex] ?? null
+  const hasLayoutChoice = layoutOptions.length > 1
 
   return (
     <div
@@ -290,8 +305,23 @@ function UnitDetailOverlay({
             <CircleX />
           </Button>
         </CardHeader>
-        <CardContent className="tower-a-unit-detail-body tower-a-unit-modal-body">
-          {unit.renderImage ? (
+        <CardContent
+          className={cn(
+            "tower-a-unit-detail-body tower-a-unit-modal-body",
+            activeLayout && "tower-a-unit-modal-body-layouts"
+          )}
+        >
+          {activeLayout ? (
+            <LayoutRenderStack
+              options={layoutOptions}
+              activeId={activeLayout.id}
+              label={
+                hasLayoutChoice
+                  ? `Tipo ${unit.unitNumber} · Opción ${activeLayoutIndex + 1} de ${layoutOptions.length}`
+                  : `Tipo ${unit.unitNumber}`
+              }
+            />
+          ) : unit.renderImage ? (
             <div
               className="tower-a-unit-render-frame"
               style={{
@@ -317,13 +347,59 @@ function UnitDetailOverlay({
           )}
 
           <div className="tower-a-unit-modal-info">
+            {activeLayout && hasLayoutChoice ? (
+              <div className="tower-a-layout-picker">
+                <div className="tower-a-layout-picker-head">
+                  <span>Elige la distribución</span>
+                  <span>{layoutOptions.length} opciones</span>
+                </div>
+                <div
+                  className="tower-a-layout-options"
+                  role="group"
+                  aria-label="Distribuciones del apartamento"
+                >
+                  {layoutOptions.map((option, index) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={cn(
+                        "tower-a-layout-option",
+                        option.id === activeLayout.id && "tower-a-layout-option-active"
+                      )}
+                      aria-pressed={option.id === activeLayout.id}
+                      onClick={() => setActiveLayoutId(option.id)}
+                    >
+                      <span className="tower-a-layout-option-thumb">
+                        <Image
+                          src={option.image.src}
+                          alt=""
+                          fill
+                          sizes="8rem"
+                          className="tower-a-layout-option-image"
+                        />
+                        <span className="tower-a-layout-option-number">{index + 1}</span>
+                      </span>
+                      <span className="tower-a-layout-option-label">{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="tower-a-layout-picker-description" aria-live="polite">
+                  {activeLayout.description}
+                </p>
+              </div>
+            ) : null}
+
             <div className="tower-a-unit-detail-grid">
               <SummaryItem
                 icon={Ruler}
                 label="Area"
                 value={unit.totalArea ? `${formatNumber(unit.totalArea)} m2` : "N/D"}
               />
-              <SummaryItem icon={BedDouble} label="Alcobas" value={unit.bedrooms ?? "N/D"} />
+              <SummaryItem
+                icon={BedDouble}
+                label="Alcobas"
+                value={activeLayout?.bedroomsLabel ?? unit.bedrooms ?? "N/D"}
+              />
               <SummaryItem icon={Bath} label="Baños" value={unit.bathrooms ?? "N/D"} />
             </div>
 
@@ -345,6 +421,66 @@ function UnitDetailOverlay({
           </div>
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+// Renders de las distribuciones apilados. Al cambiar de opcion, la anterior se
+// queda visible hasta que la nueva termina de cargar y luego entra encima.
+function LayoutRenderStack({
+  options,
+  activeId,
+  label,
+}: {
+  options: TowerAUnitLayoutOption[]
+  activeId: string
+  label: string
+}) {
+  const [mountedIds, setMountedIds] = useState<string[]>([activeId])
+  const [loadedIds, setLoadedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [shownId, setShownId] = useState(activeId)
+
+  if (!mountedIds.includes(activeId)) {
+    setMountedIds([...mountedIds, activeId])
+  }
+  const visibleId = loadedIds.has(activeId) ? activeId : shownId
+  if (visibleId !== shownId) {
+    setShownId(visibleId)
+  }
+
+  const markLoaded = (id: string) =>
+    setLoadedIds((previous) => (previous.has(id) ? previous : new Set(previous).add(id)))
+  const activeImage = (options.find((option) => option.id === activeId) ?? options[0]).image
+
+  return (
+    <div className="tower-a-layout-stage">
+      <div
+        className="tower-a-unit-render-frame tower-a-unit-render-frame-layout"
+        style={
+          {
+            "--layout-ratio": activeImage.width / activeImage.height,
+          } as CSSProperties
+        }
+      >
+        {options
+          .filter((option) => mountedIds.includes(option.id))
+          .map((option) => (
+            <Image
+              key={option.id}
+              src={option.image.src}
+              alt={option.image.alt}
+              fill
+              sizes="(max-width: 900px) 100vw, 68vw"
+              className={cn(
+                "tower-a-unit-render-image tower-a-layout-render",
+                option.id === visibleId && "tower-a-layout-render-visible"
+              )}
+              onLoad={() => markLoaded(option.id)}
+              onError={() => markLoaded(option.id)}
+            />
+          ))}
+        <span className="tower-a-unit-render-label">{label}</span>
+      </div>
     </div>
   )
 }
